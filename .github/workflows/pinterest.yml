@@ -1,0 +1,62 @@
+name: Pinterest
+# Von Hand starten: anmelden (Code von thelunabalance.com/pinterest-anmeldung), konto, test-pin.
+
+on:
+  workflow_dispatch:
+    inputs:
+      aktion:
+        description: 'Was soll passieren?'
+        type: choice
+        options: [anmelden, konto, test-pin]
+        default: anmelden
+      code:
+        description: 'Nur bei „anmelden“: Code von thelunabalance.com/pinterest-anmeldung'
+        required: false
+      sandbox:
+        description: 'Test-Zugang (Sandbox) nutzen? Aus, sobald der Standard-Zugang da ist.'
+        type: boolean
+        default: true
+      board_id:
+        description: 'Nur bei „test-pin“: Pinnwand-ID (leer = erste Pinnwand)'
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pinterest
+  cancel-in-progress: false
+
+jobs:
+  pinterest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code verbergen
+        env:
+          CODE: ${{ inputs.code }}
+        run: if [ -n "$CODE" ]; then echo "::add-mask::$CODE"; fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet requests cryptography
+      - name: Pinterest
+        env:
+          PINTEREST_APP_ID: ${{ secrets.PINTEREST_APP_ID }}
+          PINTEREST_APP_SECRET: ${{ secrets.PINTEREST_APP_SECRET }}
+          PINTEREST_TOKEN_KEY: ${{ secrets.PINTEREST_TOKEN_KEY }}
+          AKTION: ${{ inputs.aktion }}
+          CODE: ${{ inputs.code }}
+          SANDBOX: ${{ inputs.sandbox && '1' || '0' }}
+          BOARD_ID: ${{ inputs.board_id }}
+        run: python tools/pinterest.py
+      - name: Verschlüsselten Zugang speichern
+        if: always()
+        run: |
+          git config user.name "pinterest-bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          [ -d pinterest ] && git add pinterest || exit 0
+          if git diff --cached --quiet; then echo "Keine Änderung"; exit 0; fi
+          git commit -m "Pinterest-Zugang aktualisiert (verschlüsselt)"
+          git pull --rebase --quiet origin main
+          git push origin HEAD:main
